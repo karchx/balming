@@ -52,6 +52,18 @@ extern "C" {
         }
     }
 
+    void fill_rect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
+        if (!dma_display) return;
+
+        dma_display->fillRect(x, y, w, h, color);
+    }
+
+    void draw_fast_hline(int16_t x, int16_t y, int16_t w, uint16_t color) {
+        if (!dma_display) return;
+
+        dma_display->drawFastHLine(x, y, w, color);
+    }
+
     void set_brightness8(uint8_t brightness) {
         if (dma_display) dma_display->setBrightness8(brightness);
     }

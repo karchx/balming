@@ -13,7 +13,12 @@ use heapless::String;
 use super::Display;
 use crate::{
     config::defaults::{PANEL_H, PANEL_W},
-    display::{color565, textdraw::TextSize},
+    display::{
+        color565,
+        lang_data::{tk, TextKey},
+        textdraw::{self, TextSize},
+        C_DATE,
+    },
 };
 
 pub struct ClockView {
@@ -29,8 +34,23 @@ impl ClockView {
         }
     }
 
-    pub fn draw_ambient(&mut self, display: &mut Display, hour: u8, min: u8, sec: u8) {
-        const TOP: i32 = 22;
+    pub fn draw_cat(&mut self, display: &mut Display, x: i16, y: i16, c: u16) {
+        display.fill_rect(x, y + 2, 6, 2, c); // body
+        display.fill_rect(x + 4, y, 3, 3, c); // head
+        display.draw_pixel(x + 4, y - 1, c); // ears
+        display.draw_pixel(x + 6, y - 1, c);
+        display.draw_pixel(x - 1, y + 1, c); // tail tip
+        display.draw_pixel(x - 1, y + 2, c);
+    }
+
+    pub fn draw_z(&mut self, display: &mut Display, x: i16, y: i16, c: u16) {
+        display.draw_fast_hline(x, y, 3, c);
+        display.draw_pixel(x + 1, y + 1, c);
+        display.draw_fast_hline(x, y + 2, 3, c);
+    }
+
+    pub fn draw_ambient(&mut self, display: &mut Display, hour: u8, min: u8, _sec: u8) {
+        const _TOP: i32 = 22;
         const BOT: i32 = 45;
         let mins = (hour as i32) * 60 + (min as i32);
         let day = mins >= 360 && mins < 1110;
@@ -64,10 +84,14 @@ impl ClockView {
                 display.draw_pixel(sx as i16, (sy + 5) as i16, sun_raw);
             }
         } else {
-            let nm: i32 = if mins > 1140 { mins - 1140 } else { mins + 300 };
+            let nm: i32 = if mins >= 1140 {
+                mins - 1140
+            } else {
+                mins + 300
+            };
             let p: f32 = nm as f32 / 660.0;
             let mx: i32 = 3 + ((p * 57.0) as i32);
-            let my: i32 = BOT - 3 - ((p * std::f32::consts::PI).sin() * 14.0) as i32;
+            let my: i32 = BOT - 8 - ((p * std::f32::consts::PI).sin() * 12.0) as i32;
             cel_x = mx;
             let _ = Circle::with_center(Point::new(mx, my), 7)
                 .into_styled(PrimitiveStyle::with_fill(MOON))
@@ -89,10 +113,19 @@ impl ClockView {
                     display.draw_pixel(SXS[i], SYS[i], star_raw);
                 }
             }
+
+            let zzz_raw = ZZZ.into_storage();
+            let bot_i16 = BOT as i16;
+            self.draw_cat(display, 5, bot_i16 - 4, CATC.into_storage());
+            let zp = ((self.frame_no / 12) % 3) as i16;
+            self.draw_z(display, 15, bot_i16 - 7 - zp * 2, zzz_raw);
+            if zp == 2 {
+                self.draw_z(display, 19, bot_i16 - 13, zzz_raw);
+            }
         }
     }
 
-    pub fn render(&mut self, display: &mut Display, hour: u8, min: u8, sec: u8) {
+    pub fn render(&mut self, display: &mut Display, hour: u8, min: u8, sec: u8, wday: u8) {
         let _ = display.clear(Rgb565::BLACK);
 
         let hv = if self.is_24h {
@@ -166,6 +199,14 @@ impl ClockView {
         };
         let _ = Pixel(Point::new(2 + sec as i32, comet_y), head_color).draw(display);
         self.draw_ambient(display, hour, min, sec);
+        textdraw::draw_text(
+            display,
+            2,
+            47,
+            tk(TextKey::PanelDow(wday)),
+            TextSize::Small,
+            C_DATE,
+        );
         self.frame_no = self.frame_no.wrapping_add(1);
     }
 }

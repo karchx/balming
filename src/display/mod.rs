@@ -40,6 +40,7 @@ pub const C_RED: u16 = rgb565(255, 0, 0);
 pub const fn color565(r: u8, g: u8, b: u8) -> Rgb565 {
     Rgb565::new(r >> 3, g >> 2, b >> 3)
 }
+pub const C_DATE: Rgb565 = color565(200, 190, 255);
 // end helpers
 
 pub enum DisplayCmd {
@@ -105,6 +106,18 @@ impl Display {
     pub fn fill_screen(&mut self, color: u16) {
         unsafe {
             ffi::fill_screen(color);
+        }
+    }
+
+    pub fn fill_rect(&mut self, x: i16, y: i16, w: i16, h: i16, color: u16) {
+        unsafe {
+            ffi::fill_rect(x, y, w, h, color);
+        }
+    }
+
+    pub fn draw_fast_hline(&mut self, x: i16, y: i16, w: i16, color: u16) {
+        unsafe {
+            ffi::draw_fast_hline(x, y, w, color);
         }
     }
 
@@ -220,7 +233,7 @@ pub fn spawn_display_worker(double_buff: bool) -> anyhow::Result<Sender<DisplayC
                 }
                 DisplayMod::Clock => {
                     let t = time::new_local();
-                    clock.render(&mut display, t.hour, t.min, t.sec);
+                    clock.render(&mut display, t.hour, t.min, t.sec, t.wday);
                     true
                 }
                 DisplayMod::Boot => false,
