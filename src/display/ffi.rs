@@ -31,6 +31,7 @@ unsafe extern "C" {
     pub fn fill_screen(color: u16);
     pub fn fill_rect(x: i16, y: i16, w: i16, h: i16, color: u16);
     pub fn draw_fast_hline(x: i16, y: i16, w: i16, color: u16);
+    pub fn draw_fast_vline(x: i16, y: i16, h: i16, color: u16);
     pub fn set_brightness8(brightness: u8);
     pub fn flip_dma_buffer();
     pub fn get_refresh_rate() -> i32;

@@ -29,6 +29,14 @@ use crate::{
     web_portal::server::Server,
 };
 
+pub fn millis() -> u32 {
+    unsafe { (esp_idf_svc::sys::esp_timer_get_time() / 1000) as u32 }
+}
+
+pub fn esp_random() -> u32 {
+    unsafe { esp_idf_svc::sys::esp_random() }
+}
+
 struct SetupResult {
     fs: littlefs::fs::Fs,
     wifi_manager: WifiManager<'static>,

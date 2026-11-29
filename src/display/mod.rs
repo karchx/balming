@@ -121,6 +121,12 @@ impl Display {
         }
     }
 
+    pub fn draw_fast_vline(&mut self, x: i16, y: i16, h: i16, color: u16) {
+        unsafe {
+            ffi::draw_fast_vline(x, y, h, color);
+        }
+    }
+
     pub fn set_brightness8(&mut self, level: u8) {
         unsafe {
             ffi::set_brightness8(level);

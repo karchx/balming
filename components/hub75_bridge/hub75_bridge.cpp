@@ -64,6 +64,13 @@ extern "C" {
         dma_display->drawFastHLine(x, y, w, color);
     }
 
+
+    void draw_fast_vline(int16_t x, int16_t y, int16_t h, uint16_t color) {
+        if (!dma_display) return;
+
+        dma_display->drawFastVLine(x, y, h, color);
+    }
+
     void set_brightness8(uint8_t brightness) {
         if (dma_display) dma_display->setBrightness8(brightness);
     }

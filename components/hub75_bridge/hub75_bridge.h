@@ -26,6 +26,7 @@ void draw_pixel(int16_t x, int16_t y, uint16_t color);
 void fill_screen(uint16_t color);
 void fill_rect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color);
 void draw_fast_hline(int16_t x, int16_t y, int16_t w, uint16_t color);
+void draw_fast_vline(int16_t x, int16_t y, int16_t h, uint16_t color);
 void set_brightness8(uint8_t brightness);
 void flip_dma_buffer();
 int get_refresh_rate(void);

@@ -12,18 +12,28 @@ use heapless::String;
 
 use super::Display;
 use crate::{
-    config::defaults::{PANEL_H, PANEL_W},
+    config::defaults::PANEL_W,
     display::{
         color565,
         lang_data::{tk, TextKey},
         textdraw::{self, TextSize},
         C_DATE,
     },
+    esp_random, millis,
 };
+
+const NUM_SPRITES: i32 = 7;
 
 pub struct ClockView {
     pub is_24h: bool,
     frame_no: u32,
+    scene_acting: bool,
+    scene_x: i32,
+    scene_x2: i32,
+    scene_act_until: u32,
+    active_sprite: i32,
+    next_scene_at: u32,
+    scene_event: bool,
 }
 
 impl ClockView {
@@ -31,6 +41,13 @@ impl ClockView {
         Self {
             is_24h,
             frame_no: 0,
+            scene_acting: false,
+            scene_x: -16,
+            scene_x2: 0,
+            scene_act_until: 0,
+            active_sprite: 0,
+            next_scene_at: 15000,
+            scene_event: false,
         }
     }
 
@@ -41,6 +58,59 @@ impl ClockView {
         display.draw_pixel(x + 6, y - 1, c);
         display.draw_pixel(x - 1, y + 1, c); // tail tip
         display.draw_pixel(x - 1, y + 2, c);
+    }
+
+    pub fn draw_walk_cat(
+        &mut self,
+        display: &mut Display,
+        x: i16,
+        mut y: i16,
+        c: u16,
+        step_a: u32,
+        jump: i32,
+    ) {
+        const FACE: Rgb565 = color565(255, 225, 235);
+        let face_raw = FACE.into_storage();
+        const EYE: Rgb565 = color565(160, 100, 190);
+        let eye_raw = EYE.into_storage();
+        const NOSE: Rgb565 = color565(255, 120, 150);
+        let nose_raw = NOSE.into_storage();
+
+        y -= jump as i16;
+
+        // curved tail sweeping up behind
+        display.draw_pixel(x, y - 2, c);
+        display.draw_pixel(x - 1, y - 3, c);
+        display.draw_pixel(x - 1, y - 5, c);
+        display.draw_pixel(x, y - 6, c);
+        display.draw_pixel(x + 1, y - 6, c);
+        // body (arched back)
+        display.fill_rect(x + 1, y - 3, 7, 3, c);
+        display.draw_fast_hline(x + 2, y - 4, 5, c); // hump of the back
+                                                     // head
+        display.fill_rect(x + 7, y - 5, 4, 4, c);
+        display.draw_pixel(x + 10, y - 2, face_raw); // muzzle
+        display.draw_pixel(x + 9, y - 2, face_raw);
+        // pointy ears
+        display.draw_pixel(x + 7, y - 6, c);
+        display.draw_pixel(x + 10, y - 6, c);
+        // eyes + nose
+        display.draw_pixel(x + 8, y - 4, eye_raw);
+        display.draw_pixel(x + 10, y - 4, eye_raw);
+        display.draw_pixel(x + 11, y - 3, nose_raw);
+
+        display.draw_pixel(x + 12, y - 2, face_raw);
+
+        if jump > 0 {
+            display.draw_pixel(x + 2, y, c);
+            display.draw_pixel(x + 6, y, c);
+        } else if step_a > 0 {
+            display.draw_fast_vline(x + 2, y, 2, c);
+            display.draw_fast_vline(x + 6, y, 2, c);
+        } else {
+            display.draw_fast_vline(x + 3, y, 2, c);
+            display.draw_fast_vline(x + 5, y, 2, c);
+        }
     }
 
     pub fn draw_z(&mut self, display: &mut Display, x: i16, y: i16, c: u16) {
@@ -63,7 +133,7 @@ impl ClockView {
         const CATC: Rgb565 = color565(255, 170, 190);
         const ZZZ: Rgb565 = color565(150, 160, 200);
 
-        let mut cel_x = 0;
+        let cel_x: i32;
         if day {
             let p: f32 = (mins as f32 - 360.0) / 750.0;
             let sx: i32 = 3 + ((p * 57.0) as i32);
@@ -121,6 +191,61 @@ impl ClockView {
             self.draw_z(display, 15, bot_i16 - 7 - zp * 2, zzz_raw);
             if zp == 2 {
                 self.draw_z(display, 19, bot_i16 - 13, zzz_raw);
+            }
+        } else {
+            if !self.scene_event && millis() > self.next_scene_at {
+                let r = esp_random() % 100;
+                if r < 45 {
+                    self.scene_event = true;
+                }
+                self.scene_x = -16;
+                self.scene_x2 = (PANEL_W as i32) + 16;
+                self.scene_acting = false;
+                self.active_sprite = if esp_random() % 2 == 0 {
+                    -1
+                } else {
+                    (esp_random() as i32) % NUM_SPRITES
+                };
+                // sceneActUntil = 0;
+                // duoPhase = 0;
+            }
+
+            let pause_pt = (22 + (esp_random() % 12) - (esp_random() % 12)) as i32;
+            if !self.scene_acting && self.scene_x < pause_pt {
+                self.scene_x += 1
+            };
+
+            if !self.scene_acting && self.scene_x >= pause_pt && (self.frame_no % 173) < 45 {
+                self.scene_acting = true;
+                self.scene_act_until = millis() + 2600;
+            }
+
+            if self.active_sprite < 0 {
+                let jump = if self.scene_acting {
+                    0
+                } else {
+                    6 - (((self.scene_x + 5) - cel_x).abs()).max(0)
+                };
+
+                self.draw_walk_cat(
+                    display,
+                    self.scene_x as i16,
+                    BOT as i16,
+                    CATC.into_storage(),
+                    (self.frame_no / 6) % 2,
+                    jump,
+                );
+            }
+
+            if self.scene_acting && millis() > self.scene_act_until {
+                self.scene_acting = false;
+            } else if !self.scene_acting && self.scene_x >= pause_pt {
+                self.scene_x += 1;
+            }
+
+            if self.scene_x > (PANEL_W + 14) as i32 {
+                self.scene_event = false;
+                // self.next_scene_at = millis() + (18_000u32 + esp_random() % 22_000);
             }
         }
     }
