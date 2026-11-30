@@ -23,6 +23,12 @@ use crate::{
 };
 
 const NUM_SPRITES: i32 = 7;
+const WAVE_LUT: [i16; 32] = [
+    0, 1, 2, 2, 3, 3, 4, 4, 4, 4, 4, 3, 3, 2, 2, 1, 0, -1, -2, -2, -3, -3, -4, -4, -4, -4, -4, -3,
+    -3, -2, -2, -1,
+];
+
+const BY_LUT: [i8; 16] = [0, 1, 1, 2, 2, 2, 1, 1, 0, -1, -1, -2, -2, -2, -1, -1];
 
 pub struct ClockView {
     pub is_24h: bool,
@@ -33,7 +39,10 @@ pub struct ClockView {
     scene_act_until: u32,
     active_sprite: i32,
     next_scene_at: u32,
+    next_night_flutter_at: u32,
     scene_event: bool,
+    night_flutter_on: bool,
+    night_flutter_x: i16,
 }
 
 impl ClockView {
@@ -47,7 +56,10 @@ impl ClockView {
             scene_act_until: 0,
             active_sprite: 0,
             next_scene_at: 15000,
+            next_night_flutter_at: 20000,
             scene_event: false,
+            night_flutter_on: false,
+            night_flutter_x: -6,
         }
     }
 
@@ -119,8 +131,32 @@ impl ClockView {
         display.draw_fast_hline(x, y + 2, 3, c);
     }
 
+    // draw_flutter friend: bird(day) / bat (night)
+    pub fn draw_flutter(&mut self, display: &mut Display, x: i16, y: i16, f: u32, _night: bool) {
+        let body = color565(95, 70, 125).into_storage();
+        let wing = color565(65, 50, 90).into_storage();
+
+        let idx = (f & 15) as usize;
+        let by: i16 = y + BY_LUT[idx] as i16;
+        let up = (f & 2) != 0; // also = (f / 2) % 2;
+
+        display.draw_pixel(x, by, body);
+
+        if up {
+            display.draw_pixel(x - 1, by - 1, wing);
+            display.draw_pixel(x - 2, by, wing);
+            display.draw_pixel(x + 1, by - 1, wing);
+            display.draw_pixel(x + 2, by, wing);
+        } else {
+            display.draw_pixel(x - 1, by, wing);
+            display.draw_pixel(x - 2, by + 1, wing);
+            display.draw_pixel(x + 1, by, wing);
+            display.draw_pixel(x + 2, by + 1, wing);
+        }
+    }
+
     pub fn draw_ambient(&mut self, display: &mut Display, hour: u8, min: u8, _sec: u8) {
-        const _TOP: i32 = 22;
+        const TOP: i32 = 22;
         const BOT: i32 = 45;
         let mins = (hour as i32) * 60 + (min as i32);
         let day = mins >= 360 && mins < 1110;
@@ -145,8 +181,8 @@ impl ClockView {
                 .into_styled(PrimitiveStyle::with_fill(color))
                 .draw(display);
 
-            let ray = (self.frame_no / 8) % 2; // gentle ray shimmer
-            if ray == 1 {
+            let ray = (self.frame_no & 8) != 0; // also (x / N) % 2 == 1 gentle ray shimmer
+            if ray {
                 let sun_raw = SUN.into_storage();
                 display.draw_pixel(sx as i16, (sy - 5) as i16, sun_raw);
                 display.draw_pixel((sx - 5) as i16, sy as i16, sun_raw);
@@ -192,7 +228,9 @@ impl ClockView {
             if zp == 2 {
                 self.draw_z(display, 19, bot_i16 - 13, zzz_raw);
             }
-        } else {
+        }
+
+        if !night {
             if !self.scene_event && millis() > self.next_scene_at {
                 let r = esp_random() % 100;
                 if r < 45 {
@@ -245,7 +283,30 @@ impl ClockView {
 
             if self.scene_x > (PANEL_W + 14) as i32 {
                 self.scene_event = false;
-                // self.next_scene_at = millis() + (18_000u32 + esp_random() % 22_000);
+                self.next_scene_at = millis() + (18_000u32 + esp_random() % 22_000u32);
+            }
+        } else {
+            if !self.night_flutter_on && millis() > self.next_night_flutter_at {
+                self.night_flutter_on = true;
+                self.night_flutter_x = -6;
+            }
+
+            if self.night_flutter_on {
+                let idx = ((self.frame_no >> 1) & 31) as usize;
+                let flutter_y = TOP as i16 + 6 + WAVE_LUT[idx];
+                self.draw_flutter(
+                    display,
+                    self.night_flutter_x,
+                    flutter_y,
+                    self.frame_no,
+                    night,
+                );
+                self.night_flutter_x += 1;
+
+                if self.night_flutter_x > (PANEL_W + 6) as i16 {
+                    self.night_flutter_on = false;
+                    self.next_night_flutter_at = millis() + 30_000u32 + esp_random() % 40_000u32;
+                }
             }
         }
     }
