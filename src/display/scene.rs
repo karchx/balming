@@ -22,13 +22,113 @@ use crate::{
     esp_random, millis,
 };
 
-const NUM_SPRITES: i32 = 7;
 const WAVE_LUT: [i16; 32] = [
     0, 1, 2, 2, 3, 3, 4, 4, 4, 4, 4, 3, 3, 2, 2, 1, 0, -1, -2, -2, -3, -3, -4, -4, -4, -4, -4, -3,
     -3, -2, -2, -1,
 ];
 
 const BY_LUT: [i8; 16] = [0, 1, 1, 2, 2, 2, 1, 1, 0, -1, -1, -2, -2, -2, -1, -1];
+
+#[repr(u8)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Sprite {
+    Frog = 0,
+    Ghost,
+}
+
+impl Sprite {
+    pub const ALL: [Sprite; 2] = [Sprite::Frog, Sprite::Ghost];
+
+    pub fn random(rng: impl FnMut() -> u32) -> Option<Self> {
+        let mut rng = rng;
+        if rng() % 2 == 0 {
+            None
+        } else {
+            let idx = (rng() as usize) % Self::ALL.len();
+            Some(Self::ALL[idx])
+        }
+    }
+
+    fn spr_frog(self, display: &mut Display, x: i16, y: i16, frame: u32, acting: bool) {
+        let g = color565(120, 210, 120).into_storage();
+        let d = color565(70, 160, 80).into_storage();
+        let tongue = color565(255, 130, 150).into_storage();
+
+        if acting {
+            let flick = (frame / 4) % 6;
+            let tl = if flick < 3 {
+                flick * 3
+            } else {
+                (6 - flick) * 3
+            };
+
+            display.fill_rect(x + 1, y - 4, 6, 4, g);
+            display.draw_pixel(x + 1, y - 5, color565(60, 100, 190).into_storage());
+            display.draw_pixel(x + 5, y - 5, color565(60, 100, 190).into_storage());
+            if tl > 0 {
+                display.draw_fast_hline(x + 6, y - 2, tl as i16, tongue)
+            };
+            display.draw_pixel(x, y, g);
+            display.draw_pixel(x + 7, y, g);
+            return;
+        }
+
+        let hop = if (frame / 4) % 3 == 0 { 3 } else { 0 };
+        let y = y - hop;
+        display.fill_rect(x + 1, y - 4, 6, 4, g);
+        display.draw_pixel(x + 1, y - 5, g);
+        display.draw_pixel(x + 5, y - 5, g);
+        display.draw_pixel(x + 1, y - 5, color565(240, 255, 240).into_storage());
+        display.draw_pixel(x + 5, y - 5, color565(240, 255, 240).into_storage());
+        display.draw_pixel(x + 1, y - 5, color565(60, 100, 190).into_storage());
+        display.draw_pixel(x + 5, y - 5, color565(60, 100, 190).into_storage());
+        display.draw_fast_hline(x + 2, y - 2, 3, d);
+        if hop > 0 {
+            display.draw_pixel(x, y - 1, g);
+            display.draw_pixel(x + 7, y - 1, g);
+        } else {
+            display.draw_pixel(x, y, g);
+            display.draw_pixel(x + 7, y, g);
+        }
+    }
+
+    fn spr_ghost(self, display: &mut Display, x: i16, y: i16, frame: u32, acting: bool) {
+        let g = color565(225, 225, 245).into_storage();
+        let e = color565(30, 35, 80).into_storage();
+
+        if acting {
+            // spin a playful "boo" loop
+            let spin = (frame / 4) % 4;
+            let wob = if spin == 1 || spin == 3 { 1 } else { 0 };
+            display.fill_round_rect(x + 1 - wob, y - 8, 6, 6, 2, g);
+            display.fill_rect(x + 1 - wob, y - 3, 6, 2, g);
+            display.draw_pixel(x + 3 - wob, y - 6, e);
+            display.draw_pixel(x + 5 - wob, y - 6, e);
+            return;
+        }
+        let bob = if (frame / 5) % 2 > 0 { 1 } else { 0 };
+        let y = y - bob;
+
+        let (c1, c2) = if (frame / 3) % 2 > 0 { (g, 0) } else { (0, g) };
+
+        display.fill_round_rect(x + 1, y - 7, 6, 6, 2, g);
+        display.fill_rect(x + 1, y - 2, 6, 2, g);
+
+        for (dx, color) in [(1, c1), (3, c2), (5, c1)] {
+            display.draw_pixel(x + dx, y, color);
+        }
+
+        display.draw_pixel(x + 3, y - 5, e);
+        display.draw_pixel(x + 5, y - 5, e);
+    }
+
+    pub fn draw(self, display: &mut Display, x: i16, y: i16, frame: u32, acting: bool) {
+        match self {
+            Sprite::Frog => self.spr_frog(display, x, y, frame, acting),
+            Sprite::Ghost => self.spr_ghost(display, x, y, frame, acting),
+        }
+    }
+}
 
 pub struct ClockView {
     pub is_24h: bool,
@@ -37,7 +137,7 @@ pub struct ClockView {
     scene_x: i32,
     scene_x2: i32,
     scene_act_until: u32,
-    active_sprite: i32,
+    active_sprite: Option<Sprite>,
     next_scene_at: u32,
     next_night_flutter_at: u32,
     scene_event: bool,
@@ -54,7 +154,7 @@ impl ClockView {
             scene_x: -16,
             scene_x2: 0,
             scene_act_until: 0,
-            active_sprite: 0,
+            active_sprite: None,
             next_scene_at: 15000,
             next_night_flutter_at: 20000,
             scene_event: false,
@@ -231,21 +331,23 @@ impl ClockView {
         }
 
         if !night {
-            if !self.scene_event && millis() > self.next_scene_at {
-                let r = esp_random() % 100;
-                if r < 45 {
-                    self.scene_event = true;
+            if !self.scene_event {
+                if millis() > self.next_scene_at {
+                    let r = esp_random() % 100;
+                    if r < 45 {
+                        self.scene_event = true;
+
+                        self.scene_x = -16;
+                        self.scene_x2 = (PANEL_W as i32) + 16;
+                        self.scene_acting = false;
+                        self.active_sprite = Sprite::random(|| esp_random());
+                    // sceneActUntil = 0;
+                    // duoPhase = 0;
+                    } else {
+                        self.next_scene_at = millis() + 5_000;
+                    }
                 }
-                self.scene_x = -16;
-                self.scene_x2 = (PANEL_W as i32) + 16;
-                self.scene_acting = false;
-                self.active_sprite = if esp_random() % 2 == 0 {
-                    -1
-                } else {
-                    (esp_random() as i32) % NUM_SPRITES
-                };
-                // sceneActUntil = 0;
-                // duoPhase = 0;
+                return;
             }
 
             let pause_pt = (22 + (esp_random() % 12) - (esp_random() % 12)) as i32;
@@ -258,7 +360,18 @@ impl ClockView {
                 self.scene_act_until = millis() + 2600;
             }
 
-            if self.active_sprite < 0 {
+            if self.frame_no % 60 == 0 {
+                log::info!("Acitve sprinte {:?}", { self.active_sprite });
+            }
+            if let Some(sprite) = self.active_sprite {
+                sprite.draw(
+                    display,
+                    self.scene_x as i16,
+                    BOT as i16,
+                    self.frame_no,
+                    self.scene_acting,
+                );
+            } else {
                 let jump = if self.scene_acting {
                     0
                 } else {

@@ -11,8 +11,10 @@ use crate::{
 use anyhow::bail;
 use embedded_graphics::{
     draw_target::DrawTarget,
-    geometry::{OriginDimensions, Size},
-    pixelcolor::{IntoStorage, Rgb565, RgbColor},
+    geometry::{OriginDimensions, Point, Size},
+    pixelcolor::{raw::RawU16, IntoStorage, Rgb565, RgbColor},
+    prelude::*,
+    primitives::{Primitive, PrimitiveStyle, Rectangle, RoundedRectangle},
     Pixel,
 };
 use esp_idf_hal::cpu::Core;
@@ -141,6 +143,17 @@ impl Display {
 
     pub fn refresh_rate(&self) -> i32 {
         unsafe { ffi::get_refresh_rate() }
+    }
+
+    fn fill_round_rect(&mut self, x: i16, y: i16, w: u32, h: u32, r: u32, color: u16) {
+        let rect = RoundedRectangle::with_equal_corners(
+            Rectangle::new(Point::new(x as i32, y as i32), Size::new(w, h)),
+            Size::new(r, r),
+        );
+
+        let _ = rect
+            .into_styled(PrimitiveStyle::with_fill(Rgb565::from(RawU16::new(color))))
+            .draw(self);
     }
 }
 
