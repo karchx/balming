@@ -1,3 +1,6 @@
+// pub mod sprite_night;
+pub mod sprites;
+
 use core::fmt::Write;
 use embedded_graphics::{
     draw_target::DrawTarget,
@@ -16,6 +19,7 @@ use crate::{
     display::{
         color565,
         lang_data::{tk, TextKey},
+        scene::sprites::{DaySprites, NightSprites, Sprite, SpriteRenderer},
         textdraw::{self, TextSize},
         C_DATE,
     },
@@ -26,109 +30,6 @@ const WAVE_LUT: [i16; 32] = [
     0, 1, 2, 2, 3, 3, 4, 4, 4, 4, 4, 3, 3, 2, 2, 1, 0, -1, -2, -2, -3, -3, -4, -4, -4, -4, -4, -3,
     -3, -2, -2, -1,
 ];
-
-const BY_LUT: [i8; 16] = [0, 1, 1, 2, 2, 2, 1, 1, 0, -1, -1, -2, -2, -2, -1, -1];
-
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum Sprite {
-    Frog = 0,
-    Ghost,
-}
-
-impl Sprite {
-    pub const ALL: [Sprite; 2] = [Sprite::Frog, Sprite::Ghost];
-
-    pub fn random(rng: impl FnMut() -> u32) -> Option<Self> {
-        let mut rng = rng;
-        if rng() % 2 == 0 {
-            None
-        } else {
-            let idx = (rng() as usize) % Self::ALL.len();
-            Some(Self::ALL[idx])
-        }
-    }
-
-    fn spr_frog(self, display: &mut Display, x: i16, y: i16, frame: u32, acting: bool) {
-        let g = color565(120, 210, 120).into_storage();
-        let d = color565(70, 160, 80).into_storage();
-        let tongue = color565(255, 130, 150).into_storage();
-
-        if acting {
-            let flick = (frame / 4) % 6;
-            let tl = if flick < 3 {
-                flick * 3
-            } else {
-                (6 - flick) * 3
-            };
-
-            display.fill_rect(x + 1, y - 4, 6, 4, g);
-            display.draw_pixel(x + 1, y - 5, color565(60, 100, 190).into_storage());
-            display.draw_pixel(x + 5, y - 5, color565(60, 100, 190).into_storage());
-            if tl > 0 {
-                display.draw_fast_hline(x + 6, y - 2, tl as i16, tongue)
-            };
-            display.draw_pixel(x, y, g);
-            display.draw_pixel(x + 7, y, g);
-            return;
-        }
-
-        let hop = if (frame / 4) % 3 == 0 { 3 } else { 0 };
-        let y = y - hop;
-        display.fill_rect(x + 1, y - 4, 6, 4, g);
-        display.draw_pixel(x + 1, y - 5, g);
-        display.draw_pixel(x + 5, y - 5, g);
-        display.draw_pixel(x + 1, y - 5, color565(240, 255, 240).into_storage());
-        display.draw_pixel(x + 5, y - 5, color565(240, 255, 240).into_storage());
-        display.draw_pixel(x + 1, y - 5, color565(60, 100, 190).into_storage());
-        display.draw_pixel(x + 5, y - 5, color565(60, 100, 190).into_storage());
-        display.draw_fast_hline(x + 2, y - 2, 3, d);
-        if hop > 0 {
-            display.draw_pixel(x, y - 1, g);
-            display.draw_pixel(x + 7, y - 1, g);
-        } else {
-            display.draw_pixel(x, y, g);
-            display.draw_pixel(x + 7, y, g);
-        }
-    }
-
-    fn spr_ghost(self, display: &mut Display, x: i16, y: i16, frame: u32, acting: bool) {
-        let g = color565(225, 225, 245).into_storage();
-        let e = color565(30, 35, 80).into_storage();
-
-        if acting {
-            // spin a playful "boo" loop
-            let spin = (frame / 4) % 4;
-            let wob = if spin == 1 || spin == 3 { 1 } else { 0 };
-            display.fill_round_rect(x + 1 - wob, y - 8, 6, 6, 2, g);
-            display.fill_rect(x + 1 - wob, y - 3, 6, 2, g);
-            display.draw_pixel(x + 3 - wob, y - 6, e);
-            display.draw_pixel(x + 5 - wob, y - 6, e);
-            return;
-        }
-        let bob = if (frame / 5) % 2 > 0 { 1 } else { 0 };
-        let y = y - bob;
-
-        let (c1, c2) = if (frame / 3) % 2 > 0 { (g, 0) } else { (0, g) };
-
-        display.fill_round_rect(x + 1, y - 7, 6, 6, 2, g);
-        display.fill_rect(x + 1, y - 2, 6, 2, g);
-
-        for (dx, color) in [(1, c1), (3, c2), (5, c1)] {
-            display.draw_pixel(x + dx, y, color);
-        }
-
-        display.draw_pixel(x + 3, y - 5, e);
-        display.draw_pixel(x + 5, y - 5, e);
-    }
-
-    pub fn draw(self, display: &mut Display, x: i16, y: i16, frame: u32, acting: bool) {
-        match self {
-            Sprite::Frog => self.spr_frog(display, x, y, frame, acting),
-            Sprite::Ghost => self.spr_ghost(display, x, y, frame, acting),
-        }
-    }
-}
 
 pub struct ClockView {
     pub is_24h: bool,
@@ -232,28 +133,28 @@ impl ClockView {
     }
 
     // draw_flutter friend: bird(day) / bat (night)
-    pub fn draw_flutter(&mut self, display: &mut Display, x: i16, y: i16, f: u32, _night: bool) {
-        let body = color565(95, 70, 125).into_storage();
-        let wing = color565(65, 50, 90).into_storage();
+    // pub fn draw_flutter(&mut self, display: &mut Display, x: i16, y: i16, f: u32, _night: bool) {
+    //     let body = color565(95, 70, 125).into_storage();
+    //     let wing = color565(65, 50, 90).into_storage();
 
-        let idx = (f & 15) as usize;
-        let by: i16 = y + BY_LUT[idx] as i16;
-        let up = (f & 2) != 0; // also = (f / 2) % 2;
+    //     let idx = (f & 15) as usize;
+    //     let by: i16 = y + BY_LUT[idx] as i16;
+    //     let up = (f & 2) != 0; // also = (f / 2) % 2;
 
-        display.draw_pixel(x, by, body);
+    //     display.draw_pixel(x, by, body);
 
-        if up {
-            display.draw_pixel(x - 1, by - 1, wing);
-            display.draw_pixel(x - 2, by, wing);
-            display.draw_pixel(x + 1, by - 1, wing);
-            display.draw_pixel(x + 2, by, wing);
-        } else {
-            display.draw_pixel(x - 1, by, wing);
-            display.draw_pixel(x - 2, by + 1, wing);
-            display.draw_pixel(x + 1, by, wing);
-            display.draw_pixel(x + 2, by + 1, wing);
-        }
-    }
+    //     if up {
+    //         display.draw_pixel(x - 1, by - 1, wing);
+    //         display.draw_pixel(x - 2, by, wing);
+    //         display.draw_pixel(x + 1, by - 1, wing);
+    //         display.draw_pixel(x + 2, by, wing);
+    //     } else {
+    //         display.draw_pixel(x - 1, by, wing);
+    //         display.draw_pixel(x - 2, by + 1, wing);
+    //         display.draw_pixel(x + 1, by, wing);
+    //         display.draw_pixel(x + 2, by + 1, wing);
+    //     }
+    // }
 
     pub fn draw_ambient(&mut self, display: &mut Display, hour: u8, min: u8, _sec: u8) {
         const TOP: i32 = 22;
@@ -340,9 +241,7 @@ impl ClockView {
                         self.scene_x = -16;
                         self.scene_x2 = (PANEL_W as i32) + 16;
                         self.scene_acting = false;
-                        self.active_sprite = Sprite::random(|| esp_random());
-                    // sceneActUntil = 0;
-                    // duoPhase = 0;
+                        self.active_sprite = Sprite::random(|| esp_random(), true);
                     } else {
                         self.next_scene_at = millis() + 5_000;
                     }
@@ -364,7 +263,8 @@ impl ClockView {
                 log::info!("Acitve sprinte {:?}", { self.active_sprite });
             }
             if let Some(sprite) = self.active_sprite {
-                sprite.draw(
+                DaySprites.draw(
+                    sprite,
                     display,
                     self.scene_x as i16,
                     BOT as i16,
@@ -402,23 +302,30 @@ impl ClockView {
             if !self.night_flutter_on && millis() > self.next_night_flutter_at {
                 self.night_flutter_on = true;
                 self.night_flutter_x = -6;
+                self.active_sprite = Sprite::random(|| esp_random(), false);
             }
 
             if self.night_flutter_on {
                 let idx = ((self.frame_no >> 1) & 31) as usize;
                 let flutter_y = TOP as i16 + 6 + WAVE_LUT[idx];
-                self.draw_flutter(
-                    display,
-                    self.night_flutter_x,
-                    flutter_y,
-                    self.frame_no,
-                    night,
-                );
-                self.night_flutter_x += 1;
+                if let Some(sprite) = self.active_sprite {
+                    NightSprites.draw(
+                        sprite,
+                        display,
+                        self.night_flutter_x,
+                        flutter_y,
+                        self.frame_no,
+                        night,
+                    );
+                    self.night_flutter_x += 1;
 
-                if self.night_flutter_x > (PANEL_W + 6) as i16 {
-                    self.night_flutter_on = false;
-                    self.next_night_flutter_at = millis() + 30_000u32 + esp_random() % 40_000u32;
+                    if self.night_flutter_x > (PANEL_W + 6) as i16 {
+                        self.night_flutter_on = false;
+                        self.next_night_flutter_at =
+                            millis() + 30_000u32 + esp_random() % 40_000u32;
+                    }
+                } else {
+                    self.next_scene_at = millis() + 5_000;
                 }
             }
         }
