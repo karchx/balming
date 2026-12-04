@@ -11,6 +11,8 @@ pub struct AppConfig {
     pub wifi_pass: String,
     pub bot_token: String,
     pub allow_chat_id: i64,
+    pub lat: String,
+    pub long: String,
 }
 
 impl Default for AppConfig {
@@ -20,6 +22,8 @@ impl Default for AppConfig {
             wifi_ssid: defaults::WIFI_SSID.into(),
             wifi_pass: defaults::WIFI_PASSWORD.into(),
             bot_token: defaults::BOT_TOKEN.into(),
+            lat: defaults::LAT.into(),
+            long: defaults::LONG.into(),
             allow_chat_id: parse_allow_chat_id,
         }
     }
@@ -31,6 +35,8 @@ struct ConfigFile {
     pass: Option<String>,
     token: Option<String>,
     chat: Option<i64>,
+    lat: Option<String>,
+    long: Option<String>,
 }
 
 impl AppConfig {
@@ -55,6 +61,12 @@ impl AppConfig {
         }
         if let Some(v) = d.chat {
             cfg.allow_chat_id = v;
+        }
+        if let Some(v) = d.lat {
+            cfg.lat = v;
+        }
+        if let Some(v) = d.long {
+            cfg.long = v;
         }
 
         Ok(cfg)

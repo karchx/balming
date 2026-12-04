@@ -3,19 +3,15 @@ use std::{sync::mpsc::Sender, time::Duration};
 
 use anyhow::{anyhow, Context};
 use embedded_svc::http::client::Client as HttpClient;
-use embedded_svc::io::{Read, Write};
+use embedded_svc::io::Write;
 use esp_idf_hal::{cpu::Core, task::thread::ThreadSpawnConfiguration};
-use esp_idf_svc::http::client::{Configuration as HttpConfig, EspHttpConnection};
+use esp_idf_svc::http::client::EspHttpConnection;
 use serde::Deserialize;
 use serde_json::json;
 
 use crate::display::lang_data::{tk, TextKey};
-
-#[derive(Debug)]
-pub enum TgCommand {
-    Stop,
-    Test,
-}
+use crate::net::{build_client, read_full_body};
+use crate::state_machine::app_context::{AppEvent, TgCommand};
 
 #[derive(Deserialize, Debug)]
 struct TgResponse {
@@ -40,11 +36,6 @@ struct TgChat {
     id: i64,
 }
 
-pub enum AppEvent {
-    TelegramCommand(TgCommand),
-    WeatherUpdated { temp: f32 },
-}
-
 struct TelegramBot {
     token: String,
     client: HttpClient<EspHttpConnection>,
@@ -54,7 +45,7 @@ struct TelegramBot {
 
 impl TelegramBot {
     fn new(token: String) -> anyhow::Result<Self> {
-        let client = Self::build_client()?;
+        let client = build_client()?;
         Ok(Self {
             token,
             client,
@@ -65,20 +56,8 @@ impl TelegramBot {
 
     fn reset_client(&mut self) -> anyhow::Result<()> {
         log::warn!("TG: Reset client HTTPS...");
-        self.client = Self::build_client()?;
+        self.client = build_client()?;
         Ok(())
-    }
-
-    fn build_client() -> anyhow::Result<HttpClient<EspHttpConnection>> {
-        let config = HttpConfig {
-            timeout: Some(Duration::from_secs(20)),
-            buffer_size: Some(4096),
-            buffer_size_tx: Some(2048),
-            crt_bundle_attach: Some(esp_idf_svc::sys::esp_crt_bundle_attach),
-            ..Default::default()
-        };
-        let conn = EspHttpConnection::new(&config)?;
-        Ok(HttpClient::wrap(conn))
     }
 
     fn post_json(&mut self, method: &str, payload: &serde_json::Value) -> anyhow::Result<()> {
@@ -103,31 +82,10 @@ impl TelegramBot {
         let mut resp = req.submit()?;
         let status = resp.status();
 
-        Self::read_full_body(&mut resp, &mut self.rx_buf)?;
+        read_full_body(&mut resp, &mut self.rx_buf)?;
 
         if status != 200 {
             return Err(anyhow!("{} HTTP {}", method, status));
-        }
-
-        Ok(())
-    }
-
-    fn read_full_body(resp: &mut impl Read, out: &mut Vec<u8>) -> anyhow::Result<()> {
-        out.clear();
-        let mut chunk = [0u8; 512];
-
-        loop {
-            let n = resp
-                .read(&mut chunk)
-                .map_err(|e| anyhow!("HTTP read: {:?}", e))?;
-            if n == 0 {
-                break;
-            }
-
-            out.extend_from_slice(&chunk[..n]);
-            if out.len() > 16 * 1024 {
-                return Err(anyhow!("The response exceeds 16 KB."));
-            }
         }
 
         Ok(())
@@ -185,7 +143,7 @@ impl TelegramBot {
         let req = self.client.get(&self.url_buf)?;
         let mut resp = req.submit()?;
         let status = resp.status();
-        Self::read_full_body(&mut resp, &mut self.rx_buf)?;
+        read_full_body(&mut resp, &mut self.rx_buf)?;
 
         if status != 200 {
             return Err(anyhow!("getUpdates HTTP {}", status));

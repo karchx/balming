@@ -8,8 +8,19 @@ use std::time::Instant;
 use crate::{
     control::time,
     error::AppError,
-    net::{sntp::SntpService, telegram::AppEvent, wifi::WifiManager},
+    net::{sntp::SntpService, wifi::WifiManager},
 };
+
+#[derive(Debug)]
+pub enum TgCommand {
+    Stop,
+    Test,
+}
+
+pub enum AppEvent {
+    TelegramCommand(TgCommand),
+    WeatherUpdated { temp: f32 },
+}
 
 pub enum AppMode {
     Init,

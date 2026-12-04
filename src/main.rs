@@ -24,8 +24,8 @@ use crate::{
     config::AppConfig,
     control::{chip_info::ChipInfo, config::ControlConfig},
     display::DisplayCmd,
-    net::telegram::{spawn_telegram_worker, AppEvent, TgCommand},
-    state_machine::app_context::{AppContext, AppMode},
+    net::{telegram::spawn_telegram_worker, weather::spawn_weather_worker},
+    state_machine::app_context::{AppContext, AppEvent, AppMode, TgCommand},
     web_portal::server::Server,
 };
 
@@ -101,6 +101,7 @@ fn main() -> anyhow::Result<()> {
 
     let mut last_temp_log = Instant::now();
     let mut telegram_spawned = false;
+    let mut weather_spawned = false;
 
     loop {
         if last_temp_log.elapsed() >= Duration::from_secs(60) {
@@ -139,6 +140,16 @@ fn main() -> anyhow::Result<()> {
                     let _ = spawn_telegram_worker(token, chat_id, ctx.event_tx.clone());
                     telegram_spawned = true;
                     let _ = display_tx.send(DisplayCmd::Stop);
+                }
+
+                if !weather_spawned {
+                    let (lat, long) = {
+                        let ctrl = control.lock().unwrap();
+                        (ctrl.cfg.lat.clone(), ctrl.cfg.long.clone())
+                    };
+                    log::info!("Int worker weather...");
+                    let _ = spawn_weather_worker(lat, long, ctx.event_tx.clone());
+                    weather_spawned = true;
                 }
 
                 while let Ok(event) = ctx.event_rx.try_recv() {
