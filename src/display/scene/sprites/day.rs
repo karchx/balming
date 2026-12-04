@@ -14,7 +14,7 @@ impl SpriteRenderer for DaySprites {
         match sprite {
             Sprite::Frog => sprite.spr_frog(display, x, y, frame, acting),
             Sprite::Ghost => sprite.spr_ghost(display, x, y, frame, acting),
-            Sprite::Bird => (),
+            Sprite::Bird => sprite.spr_bird(display, x, y, frame),
             Sprite::Bat => (),
         }
     }

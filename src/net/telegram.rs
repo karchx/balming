@@ -1,3 +1,4 @@
+use std::fmt::Write as fWRite;
 use std::{sync::mpsc::Sender, time::Duration};
 
 use anyhow::{anyhow, Context};
@@ -8,10 +9,12 @@ use esp_idf_svc::http::client::{Configuration as HttpConfig, EspHttpConnection};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::display::lang_data::{tk, TextKey};
+
 #[derive(Debug)]
 pub enum TgCommand {
     Stop,
-    Test { chat_id: i64 },
+    Test,
 }
 
 #[derive(Deserialize, Debug)]
@@ -46,6 +49,7 @@ struct TelegramBot {
     token: String,
     client: HttpClient<EspHttpConnection>,
     rx_buf: Vec<u8>,
+    url_buf: String,
 }
 
 impl TelegramBot {
@@ -55,7 +59,14 @@ impl TelegramBot {
             token,
             client,
             rx_buf: Vec::with_capacity(4096),
+            url_buf: String::with_capacity(2048),
         })
+    }
+
+    fn reset_client(&mut self) -> anyhow::Result<()> {
+        log::warn!("TG: Reset client HTTPS...");
+        self.client = Self::build_client()?;
+        Ok(())
     }
 
     fn build_client() -> anyhow::Result<HttpClient<EspHttpConnection>> {
@@ -71,7 +82,12 @@ impl TelegramBot {
     }
 
     fn post_json(&mut self, method: &str, payload: &serde_json::Value) -> anyhow::Result<()> {
-        let url = format!("https://api.telegram.org/bot{}/{}", self.token, method);
+        self.url_buf.clear();
+        let _ = write!(
+            self.url_buf,
+            "https://api.telegram.org/bot{}/{}",
+            self.token, method
+        );
         let body = serde_json::to_vec(payload)?;
         let len_str = body.len().to_string();
         let headers = [
@@ -79,7 +95,7 @@ impl TelegramBot {
             ("content-length", len_str.as_str()),
         ];
 
-        let mut req = self.client.post(&url, &headers)?;
+        let mut req = self.client.post(&self.url_buf, &headers)?;
         req.write_all(&body)
             .map_err(|e| anyhow!("write: {:?}", e))?;
         req.flush().map_err(|e| anyhow!("flush: {:?}", e))?;
@@ -125,19 +141,14 @@ impl TelegramBot {
 
         if let Err(e) = self.post_json("sendMessage", &payload) {
             log::error!("TG sendMessage failed: {:?}", e);
+            let _ = self.reset_client();
         }
     }
 
     fn send_main_menu(&mut self, chat_id: i64) {
         let payload = json!({
             "chat_id": chat_id,
-            "text": "⏰ DigiFrame — tap a button below, or type:\n\
-                     /msg <text> — scroll for 10 min\n\
-                     /pin <text> — scroll until ⏹ Stop\n\
-                     /play <name>   /del <name>\n\
-                     /brightness <1-255>   /orient 0|90|180|270\n\
-                     /units c|f\n\
-                     GIF upload: http://digiframe.local",
+            "text": tk(TextKey::TGMenu),
             "reply_markup": {
                 "keyboard": [
                     ["🎉 Celebrate", "⏹ Stop"],
@@ -154,12 +165,24 @@ impl TelegramBot {
     }
 
     fn get_updates(&mut self, offset: i64) -> anyhow::Result<Vec<TgUpdate>> {
-        let url = format!(
+        match self.try_get_updates(offset) {
+            Ok(result) => Ok(result),
+            Err(e) => {
+                let _ = self.reset_client();
+                Err(e)
+            }
+        }
+    }
+
+    fn try_get_updates(&mut self, offset: i64) -> anyhow::Result<Vec<TgUpdate>> {
+        self.url_buf.clear();
+        let _ = write!(
+            self.url_buf,
             "https://api.telegram.org/bot{}/getUpdates?offset={}&limit=2&timeout=10",
             self.token, offset
         );
 
-        let req = self.client.get(&url)?;
+        let req = self.client.get(&self.url_buf)?;
         let mut resp = req.submit()?;
         let status = resp.status();
         Self::read_full_body(&mut resp, &mut self.rx_buf)?;
@@ -183,6 +206,7 @@ fn handle_update(
     update: TgUpdate,
     allowed_chat_id: i64,
     tx: &Sender<AppEvent>,
+    out: &mut String,
 ) {
     let Some(msg) = update.message else { return };
     if msg.chat.id != allowed_chat_id {
@@ -204,13 +228,12 @@ fn handle_update(
     let normalized = match t {
         "⏹ Stop" => "/stop",
         "🧪 Test" => "/test",
+        "📅 Events" => "/events",
         other => other,
     };
 
     if normalized == "/test" {
-        let _ = tx.send(AppEvent::TelegramCommand(TgCommand::Test {
-            chat_id: msg.chat.id,
-        }));
+        let _ = tx.send(AppEvent::TelegramCommand(TgCommand::Test));
         bot.send_message(
             msg.chat.id,
             "Test mode iniciado. Toca ⏹ Stop para cancelar.",
@@ -218,6 +241,52 @@ fn handle_update(
     } else if normalized == "/stop" {
         let _ = tx.send(AppEvent::TelegramCommand(TgCommand::Stop));
         bot.send_message(msg.chat.id, "Regresando al reloj.");
+    } else if normalized == "/events" {
+        out.clear();
+        let num_events = 0;
+        let _ = writeln!(out, "{}", tk(TextKey::TGEvHead));
+
+        if num_events == 0 {
+            let _ = writeln!(out, " {}", tk(TextKey::TGEvEmpty));
+        } else {
+            // for ev in &events {
+            //     let _ = writeln!(out, "  {}  [{}]  {}", ev.date, ev.ev_type, ev.message);
+            // }
+        }
+        let _ = write!(out, "\n{}", tk(TextKey::TGEvHelp));
+        bot.send_message(msg.chat.id, &out);
+    } else if let Some(rest) = normalized.strip_prefix("/event add ") {
+        out.clear();
+
+        let rest = rest.trim();
+
+        let mut chars = rest.chars();
+        let is_valid_prefix =
+            rest.len() >= 6 && chars.nth(2) == Some('-') && chars.nth(2) == Some(' ');
+
+        if is_valid_prefix {
+            let date = &rest[0..5];
+            let mut tail = rest[6..].trim();
+
+            let mut ev_type = "custom";
+
+            if let Some((first_tok, after_space)) = tail.split_once(' ') {
+                if first_tok == "birthday" || first_tok == "custom" {
+                    ev_type = first_tok;
+                    tail = after_space.trim();
+                }
+            } else if tail == "birthday" || tail == "custom" {
+                ev_type = tail;
+                tail = "";
+            }
+
+            let _ = writeln!(
+                out,
+                "event for date: {} message: {} with type {}",
+                date, tail, ev_type
+            );
+            bot.send_message(msg.chat.id, &out);
+        }
     } else {
         bot.send_main_menu(msg.chat.id);
     }
@@ -246,19 +315,20 @@ pub fn spawn_telegram_worker(
             }
         };
 
+        let mut out = String::with_capacity(2048);
         let mut offset: i64 = 0;
+
         loop {
             match bot.get_updates(offset) {
                 Ok(updates) => {
                     for update in updates {
                         offset = update.update_id + 1;
-                        handle_update(&mut bot, update, allowed_chat_id, &tx);
+                        handle_update(&mut bot, update, allowed_chat_id, &tx, &mut out);
                     }
                 }
                 Err(e) => {
                     log::error!("TG poll error: {:?}", e);
                     std::thread::sleep(Duration::from_secs(3));
-                    continue;
                 }
             }
         }

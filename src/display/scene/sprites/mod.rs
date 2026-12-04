@@ -123,18 +123,31 @@ impl Sprite {
         let by: i16 = y + Self::BY_LUT[idx] as i16;
         let up = (frame & 2) != 0; // also = (f / 2) % 2;
 
+        let (inner_dy, outer_dy) = if up { (-1, 0) } else { (0, -1) };
+
         display.draw_pixel(x, by, body);
 
-        if up {
-            display.draw_pixel(x - 1, by - 1, wing);
-            display.draw_pixel(x - 2, by, wing);
-            display.draw_pixel(x + 1, by - 1, wing);
-            display.draw_pixel(x + 2, by, wing);
-        } else {
-            display.draw_pixel(x - 1, by, wing);
-            display.draw_pixel(x - 2, by + 1, wing);
-            display.draw_pixel(x + 1, by, wing);
-            display.draw_pixel(x + 2, by + 1, wing);
+        for side in [-1_i16, 1_i16] {
+            display.draw_pixel(x + side, by + inner_dy, wing);
+            display.draw_pixel(x + side * 2, by + outer_dy, wing);
+        }
+    }
+
+    pub fn spr_bird(self, display: &mut Display, x: i16, y: i16, frame: u32) {
+        let body = color565(220, 180, 60).into_storage();
+        let wing = color565(255, 235, 150).into_storage();
+        let beak = color565(240, 110, 40).into_storage();
+
+        let idx = (frame & 15) as usize;
+        let by = y + Self::BY_LUT[idx] as i16;
+        let up = ((frame / 3) % 2) != 0;
+
+        display.draw_pixel(x, by, body);
+        display.draw_pixel(x + 1, by, beak);
+
+        let wing_y = if up { by - 1 } else { by };
+        for side in [-1_i16, 1_i16] {
+            display.draw_pixel(x + side, wing_y, wing);
         }
     }
 }

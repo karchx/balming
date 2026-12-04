@@ -146,7 +146,7 @@ fn main() -> anyhow::Result<()> {
                         AppEvent::TelegramCommand(cmd) => {
                             log::info!("Command telegram: {:?}", cmd);
                             match cmd {
-                                TgCommand::Test { .. } => {
+                                TgCommand::Test => {
                                     let _ = display_tx.send(DisplayCmd::TestRed);
                                 }
                                 TgCommand::Stop => {

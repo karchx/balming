@@ -132,30 +132,6 @@ impl ClockView {
         display.draw_fast_hline(x, y + 2, 3, c);
     }
 
-    // draw_flutter friend: bird(day) / bat (night)
-    // pub fn draw_flutter(&mut self, display: &mut Display, x: i16, y: i16, f: u32, _night: bool) {
-    //     let body = color565(95, 70, 125).into_storage();
-    //     let wing = color565(65, 50, 90).into_storage();
-
-    //     let idx = (f & 15) as usize;
-    //     let by: i16 = y + BY_LUT[idx] as i16;
-    //     let up = (f & 2) != 0; // also = (f / 2) % 2;
-
-    //     display.draw_pixel(x, by, body);
-
-    //     if up {
-    //         display.draw_pixel(x - 1, by - 1, wing);
-    //         display.draw_pixel(x - 2, by, wing);
-    //         display.draw_pixel(x + 1, by - 1, wing);
-    //         display.draw_pixel(x + 2, by, wing);
-    //     } else {
-    //         display.draw_pixel(x - 1, by, wing);
-    //         display.draw_pixel(x - 2, by + 1, wing);
-    //         display.draw_pixel(x + 1, by, wing);
-    //         display.draw_pixel(x + 2, by + 1, wing);
-    //     }
-    // }
-
     pub fn draw_ambient(&mut self, display: &mut Display, hour: u8, min: u8, _sec: u8) {
         const TOP: i32 = 22;
         const BOT: i32 = 45;
@@ -259,9 +235,6 @@ impl ClockView {
                 self.scene_act_until = millis() + 2600;
             }
 
-            if self.frame_no % 60 == 0 {
-                log::info!("Acitve sprinte {:?}", { self.active_sprite });
-            }
             if let Some(sprite) = self.active_sprite {
                 DaySprites.draw(
                     sprite,
@@ -308,6 +281,7 @@ impl ClockView {
             if self.night_flutter_on {
                 let idx = ((self.frame_no >> 1) & 31) as usize;
                 let flutter_y = TOP as i16 + 6 + WAVE_LUT[idx];
+
                 if let Some(sprite) = self.active_sprite {
                     NightSprites.draw(
                         sprite,
@@ -325,6 +299,7 @@ impl ClockView {
                             millis() + 30_000u32 + esp_random() % 40_000u32;
                     }
                 } else {
+                    self.night_flutter_on = false;
                     self.next_scene_at = millis() + 5_000;
                 }
             }
