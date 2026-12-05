@@ -23,8 +23,8 @@ use net::wifi::WifiManager;
 use crate::{
     config::AppConfig,
     control::{chip_info::ChipInfo, config::ControlConfig},
-    display::DisplayCmd,
-    net::{telegram::spawn_telegram_worker, weather::spawn_weather_worker},
+    display::{DisplayCmd, WeatherData},
+    net::worker::spawn_weather_telegram_worker,
     state_machine::app_context::{AppContext, AppEvent, AppMode, TgCommand},
     web_portal::server::Server,
 };
@@ -100,8 +100,7 @@ fn main() -> anyhow::Result<()> {
     } = setup(&mut ctx)?;
 
     let mut last_temp_log = Instant::now();
-    let mut telegram_spawned = false;
-    let mut weather_spawned = false;
+    let mut weather_telegram_spawned = false;
 
     loop {
         if last_temp_log.elapsed() >= Duration::from_secs(60) {
@@ -130,26 +129,26 @@ fn main() -> anyhow::Result<()> {
                 }
             }
             AppMode::Running => {
-                if !telegram_spawned {
-                    let (token, chat_id) = {
+                if !weather_telegram_spawned {
+                    let (token, chat_id, lat, long) = {
                         let ctrl = control.lock().unwrap();
-                        (ctrl.cfg.bot_token.clone(), ctrl.cfg.allow_chat_id.clone())
+                        (
+                            ctrl.cfg.bot_token.clone(),
+                            ctrl.cfg.allow_chat_id.clone(),
+                            ctrl.cfg.lat.clone(),
+                            ctrl.cfg.long.clone(),
+                        )
                     };
 
-                    log::info!("Init worker telegram...");
-                    let _ = spawn_telegram_worker(token, chat_id, ctx.event_tx.clone());
-                    telegram_spawned = true;
+                    let _ = spawn_weather_telegram_worker(
+                        token,
+                        chat_id,
+                        lat,
+                        long,
+                        ctx.event_tx.clone(),
+                    );
+                    weather_telegram_spawned = true;
                     let _ = display_tx.send(DisplayCmd::Stop);
-                }
-
-                if !weather_spawned {
-                    let (lat, long) = {
-                        let ctrl = control.lock().unwrap();
-                        (ctrl.cfg.lat.clone(), ctrl.cfg.long.clone())
-                    };
-                    log::info!("Int worker weather...");
-                    let _ = spawn_weather_worker(lat, long, ctx.event_tx.clone());
-                    weather_spawned = true;
                 }
 
                 while let Ok(event) = ctx.event_rx.try_recv() {
@@ -165,8 +164,11 @@ fn main() -> anyhow::Result<()> {
                                 }
                             }
                         }
-                        AppEvent::WeatherUpdated { temp } => {
-                            log::info!("Updated... {}", temp);
+                        AppEvent::WeatherUpdated { w_temp, w_code } => {
+                            let _ = display_tx.send(DisplayCmd::UpdateWeather(WeatherData {
+                                code: w_code,
+                                temp: w_temp,
+                            }));
                         }
                     }
                 }

@@ -43,11 +43,18 @@ pub const fn color565(r: u8, g: u8, b: u8) -> Rgb565 {
     Rgb565::new(r >> 3, g >> 2, b >> 3)
 }
 pub const C_DATE: Rgb565 = color565(200, 190, 255);
+pub const C_TEMP: Rgb565 = color565(173, 216, 255);
 // end helpers
+
+pub struct WeatherData {
+    pub code: Option<u16>,
+    pub temp: Option<f32>,
+}
 
 pub enum DisplayCmd {
     TestRed,
     Stop,
+    UpdateWeather(WeatherData),
 }
 
 pub enum DisplayMod {
@@ -197,73 +204,78 @@ pub fn spawn_display_worker(double_buff: bool) -> anyhow::Result<Sender<DisplayC
     }
     .set()?;
 
-    std::thread::spawn(move || {
-        const RENDER_FPS: u64 = 20;
-        let frame_time = Duration::from_millis(1000 / RENDER_FPS); // 20 FPs
-        let mut next_frame = Instant::now();
-        let mut mode = DisplayMod::Boot;
-        let mut clock = ClockView::new(true);
+    let res = std::thread::Builder::new()
+        .name("hub75_worker".into())
+        .stack_size(8192)
+        .spawn(move || {
+            const RENDER_FPS: u64 = 20;
+            let frame_time = Duration::from_millis(1000 / RENDER_FPS); // 20 FPs
+            let mut next_frame = Instant::now();
+            let mut mode = DisplayMod::Boot;
+            let mut clock = ClockView::new(true);
 
-        let mut display = match Display::new(double_buff) {
-            Ok(d) => d,
-            Err(e) => {
-                log::error!("Error initialize HUB75: {:?}", e);
-                return;
-            }
-        };
-
-        log::info!("[panel] {} Hz scan", display.refresh_rate());
-        display.set_brightness8(100);
-        display.fill_screen(C_BLACK);
-        textdraw::draw_text(
-            &mut display,
-            1,
-            12,
-            tk(TextKey::PanellHello),
-            TextSize::Small,
-            Rgb565::WHITE,
-        );
-
-        display.present();
-
-        loop {
-            loop {
-                let wait = next_frame.saturating_duration_since(Instant::now());
-
-                match rx.recv_timeout(wait) {
-                    Ok(cmd) => match cmd {
-                        DisplayCmd::TestRed => mode = DisplayMod::Test,
-                        DisplayCmd::Stop => mode = DisplayMod::Clock,
-                    },
-                    Err(mpsc::RecvTimeoutError::Timeout) => break, // drawing
-                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            let mut display = match Display::new(double_buff) {
+                Ok(d) => d,
+                Err(e) => {
+                    log::error!("Error initialize HUB75: {:?}", e);
+                    return;
                 }
-            }
-
-            next_frame += frame_time;
-            if Instant::now() > next_frame {
-                next_frame = Instant::now() + frame_time;
-            }
-
-            let rendered = match mode {
-                DisplayMod::Test => {
-                    display.fill_screen(C_RED);
-                    true
-                }
-                DisplayMod::Clock => {
-                    let t = time::new_local();
-                    clock.render(&mut display, t.hour, t.min, t.sec, t.wday);
-                    true
-                }
-                DisplayMod::Boot => false,
             };
 
-            if rendered {
-                display.present();
+            log::info!("[panel] {} Hz scan", display.refresh_rate());
+            display.set_brightness8(100);
+            display.fill_screen(C_BLACK);
+            textdraw::draw_text(
+                &mut display,
+                1,
+                12,
+                tk(TextKey::PanellHello),
+                TextSize::Small,
+                Rgb565::WHITE,
+            );
+
+            display.present();
+
+            loop {
+                loop {
+                    let wait = next_frame.saturating_duration_since(Instant::now());
+
+                    match rx.recv_timeout(wait) {
+                        Ok(cmd) => match cmd {
+                            DisplayCmd::TestRed => mode = DisplayMod::Test,
+                            DisplayCmd::Stop => mode = DisplayMod::Clock,
+                            DisplayCmd::UpdateWeather(data) => clock.set_weather(data),
+                        },
+                        Err(mpsc::RecvTimeoutError::Timeout) => break, // drawing
+                        Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    }
+                }
+
+                next_frame += frame_time;
+                if Instant::now() > next_frame {
+                    next_frame = Instant::now() + frame_time;
+                }
+
+                let rendered = match mode {
+                    DisplayMod::Test => {
+                        display.fill_screen(C_RED);
+                        true
+                    }
+                    DisplayMod::Clock => {
+                        let t = time::new_local();
+                        clock.render(&mut display, t.hour, t.min, t.sec, t.wday);
+                        true
+                    }
+                    DisplayMod::Boot => false,
+                };
+
+                if rendered {
+                    display.present();
+                }
             }
-        }
-    });
+        });
 
     ThreadSpawnConfiguration::default().set()?;
+    res?;
     Ok(tx)
 }

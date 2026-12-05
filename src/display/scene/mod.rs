@@ -21,7 +21,7 @@ use crate::{
         lang_data::{tk, TextKey},
         scene::sprites::{DaySprites, NightSprites, Sprite, SpriteRenderer},
         textdraw::{self, TextSize},
-        C_DATE,
+        WeatherData, C_DATE, C_TEMP,
     },
     esp_random, millis,
 };
@@ -44,6 +44,8 @@ pub struct ClockView {
     scene_event: bool,
     night_flutter_on: bool,
     night_flutter_x: i16,
+    weather: WeatherData,
+    temp_text: String<8>, // temperature text
 }
 
 impl ClockView {
@@ -61,10 +63,34 @@ impl ClockView {
             scene_event: false,
             night_flutter_on: false,
             night_flutter_x: -6,
+            weather: WeatherData {
+                code: None,
+                temp: None,
+            },
+            temp_text: String::new(),
         }
     }
 
-    pub fn draw_cat(&mut self, display: &mut Display, x: i16, y: i16, c: u16) {
+    pub fn set_weather(&mut self, data: WeatherData) {
+        self.weather = data;
+        self.temp_text.clear();
+
+        if let Some(w_temp) = self.weather.temp.filter(|t| t.is_finite()) {
+            let val = w_temp.round() as i32;
+            let unit = 'C';
+            let _ = write!(&mut self.temp_text, "{val}{unit}");
+        }
+    }
+
+    fn draw_temp(&self, display: &mut Display) {
+        if self.temp_text.is_empty() {
+            return;
+        }
+        let x = if self.temp_text.len() > 3 { 0 } else { 2 };
+        textdraw::draw_text(display, x, 55, &self.temp_text, TextSize::Small, C_TEMP);
+    }
+
+    fn draw_cat(&mut self, display: &mut Display, x: i16, y: i16, c: u16) {
         display.fill_rect(x, y + 2, 6, 2, c); // body
         display.fill_rect(x + 4, y, 3, 3, c); // head
         display.draw_pixel(x + 4, y - 1, c); // ears
@@ -73,7 +99,7 @@ impl ClockView {
         display.draw_pixel(x - 1, y + 2, c);
     }
 
-    pub fn draw_walk_cat(
+    fn draw_walk_cat(
         &mut self,
         display: &mut Display,
         x: i16,
@@ -388,6 +414,7 @@ impl ClockView {
             TextSize::Small,
             C_DATE,
         );
+        self.draw_temp(display);
         self.frame_no = self.frame_no.wrapping_add(1);
     }
 }

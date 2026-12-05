@@ -19,7 +19,10 @@ pub enum TgCommand {
 
 pub enum AppEvent {
     TelegramCommand(TgCommand),
-    WeatherUpdated { temp: f32 },
+    WeatherUpdated {
+        w_code: Option<u16>,
+        w_temp: Option<f32>,
+    },
 }
 
 pub enum AppMode {

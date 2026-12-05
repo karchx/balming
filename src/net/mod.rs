@@ -2,6 +2,7 @@ pub mod sntp;
 pub mod telegram;
 pub mod weather;
 pub mod wifi;
+pub mod worker;
 
 use anyhow::anyhow;
 use embedded_svc::http::client::Client as HttpClient;
