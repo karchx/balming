@@ -21,7 +21,7 @@ use crate::{
         lang_data::{tk, TextKey},
         scene::sprites::{DaySprites, NightSprites, Sprite, SpriteRenderer},
         textdraw::{self, TextSize},
-        WeatherData, C_DATE, C_TEMP,
+        WeatherData, *,
     },
     esp_random, millis,
 };
@@ -99,11 +99,63 @@ impl ClockView {
         display.draw_pixel(x - 1, y + 2, c);
     }
 
+    fn draw_weather_icon_anim(&mut self, display: &mut Display, x: i16, y: i16, hour: u8) {
+        let Some(code) = self.weather.code else {
+            return;
+        };
+        let sun1_raw = SUN1.into_storage();
+        let sun2_raw = SUN2.into_storage();
+
+        match code {
+            0 => {
+                let night = hour >= 19 || hour < 5;
+                if night {
+                    let _ = Circle::with_center(Point::new((x + 5) as i32, (y + 4) as i32), 7)
+                        .into_styled(PrimitiveStyle::with_fill(MOON))
+                        .draw(display);
+
+                    let _ = Circle::with_center(Point::new((x + 7) as i32, (y + 3) as i32), 7)
+                        .into_styled(PrimitiveStyle::with_fill(Rgb565::BLACK))
+                        .draw(display);
+
+                    if (self.frame_no & 8) != 0 {
+                        display.draw_pixel(x + 10, y + 1, WHT.into_storage());
+                    } else {
+                        display.draw_pixel(x + 1, y + 7, WHT.into_storage());
+                    }
+                } else {
+                    let _ = Circle::with_center(Point::new((x + 5) as i32, (y + 4) as i32), 6)
+                        .into_styled(PrimitiveStyle::with_fill(SUN1))
+                        .draw(display);
+                    display.draw_pixel(x + 5, y + 4, sun2_raw);
+
+                    if (self.frame_no & 6) != 0 {
+                        display.draw_pixel(x + 5, y, sun1_raw);
+                        display.draw_pixel(x + 5, y + 8, sun1_raw);
+                        display.draw_pixel(x + 1, y + 4, sun1_raw);
+                        display.draw_pixel(x + 9, y + 4, sun1_raw);
+                    } else {
+                        display.draw_pixel(x + 2, y + 1, sun2_raw);
+                        display.draw_pixel(x + 8, y + 1, sun2_raw);
+                        display.draw_pixel(x + 2, y + 7, sun2_raw);
+                        display.draw_pixel(x + 8, y + 7, sun2_raw);
+                    }
+                }
+            }
+            1..3 => {}
+            4..48 => {}
+            49..67 => {}
+            80..82 => {}
+            83..86 => {}
+            _ => {}
+        }
+    }
+
     fn draw_walk_cat(
         &mut self,
         display: &mut Display,
         x: i16,
-        mut y: i16,
+        y: i16,
         c: u16,
         step_a: u32,
         jump: i32,
@@ -115,7 +167,7 @@ impl ClockView {
         const NOSE: Rgb565 = color565(255, 120, 150);
         let nose_raw = NOSE.into_storage();
 
-        y -= jump as i16;
+        let y = y - (jump as i16);
 
         // curved tail sweeping up behind
         display.draw_pixel(x, y - 2, c);
@@ -167,7 +219,6 @@ impl ClockView {
 
         const SUN: Rgb565 = color565(255, 214, 90);
         const SUNST: Rgb565 = color565(255, 150, 110); // sunset orange
-        const MOON: Rgb565 = color565(225, 228, 240);
         const STAR: Rgb565 = color565(190, 200, 230);
         const CATC: Rgb565 = color565(255, 170, 190);
         const ZZZ: Rgb565 = color565(150, 160, 200);
@@ -415,6 +466,7 @@ impl ClockView {
             C_DATE,
         );
         self.draw_temp(display);
+        self.draw_weather_icon_anim(display, 24, 54, hour);
         self.frame_no = self.frame_no.wrapping_add(1);
     }
 }

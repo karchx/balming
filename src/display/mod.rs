@@ -44,6 +44,16 @@ pub const fn color565(r: u8, g: u8, b: u8) -> Rgb565 {
 }
 pub const C_DATE: Rgb565 = color565(200, 190, 255);
 pub const C_TEMP: Rgb565 = color565(173, 216, 255);
+
+// WEATHER COLOR ICON
+pub const SUN1: Rgb565 = color565(255, 214, 90);
+pub const SUN2: Rgb565 = color565(255, 160, 70);
+pub const CL1: Rgb565 = color565(225, 230, 245);
+pub const CL2: Rgb565 = color565(150, 160, 180);
+pub const BLU: Rgb565 = color565(110, 180, 255);
+pub const WHT: Rgb565 = color565(235, 240, 250);
+pub const BOLT: Rgb565 = color565(255, 220, 80);
+pub const MOON: Rgb565 = color565(225, 228, 240);
 // end helpers
 
 pub struct WeatherData {
